@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>AX 점프 게임</title>
+<style>
+  body { margin: 0; background: #1b1b1f; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: sans-serif; color: #fff; }
+  canvas { background: #8fd3ff; border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  p { opacity: .7; }
+</style>
+</head>
+<body>
+<canvas id="game" width="960" height="540"></canvas>
+<p>← → 이동 · 스페이스 점프 · R 다시 시작</p>
+<script>
+// ===== 기본 설정 =====
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const W = canvas.width, H = canvas.height;
+const GRAVITY = 0.6, SPEED = 4.5, JUMP = 12.5;
+const WORLD_WIDTH = 3200;
+
+// ===== 맵 =====
+const platforms = [
+  { x: 0, y: 480, w: 900, h: 60 },
+  { x: 980, y: 480, w: 700, h: 60 },
+  { x: 1780, y: 480, w: 1420, h: 60 },
+  { x: 350, y: 380, w: 140, h: 20 },
+  { x: 600, y: 300, w: 140, h: 20 },
+  { x: 1150, y: 360, w: 160, h: 20 },
+  { x: 1450, y: 280, w: 140, h: 20 },
+  { x: 2100, y: 380, w: 180, h: 20 },
+  { x: 2450, y: 300, w: 160, h: 20 },
+];
+let coins, enemies, player, camera, score, state;
+
+function reset() {
+  player = { x: 60, y: 400, w: 34, h: 44, vx: 0, vy: 0, onGround: false, face: 1 };
+  coins = [
+    [400, 340], [650, 260], [700, 260], [1000, 430], [1200, 320], [1250, 320],
+    [1500, 240], [1900, 430], [2150, 340], [2200, 340], [2500, 260], [2800, 430],
+  ].map(([x, y]) => ({ x, y, r: 10, got: false }));
+  enemies = [
+    { x: 760, y: 450, w: 34, h: 30, vx: -1.5, min: 600, max: 880 },
+    { x: 1300, y: 450, w: 34, h: 30, vx: 1.5, min: 1000, max: 1650 },
+    { x: 2300, y: 450, w: 34, h: 30, vx: -2, min: 1800, max: 2700 },
+  ];
+  camera = 0; score = 0; state = "play";
+}
+
+// ===== 입력 =====
+const keys = {};
+addEventListener("keydown", e => {
+  keys[e.code] = true;
+  if (e.code === "Space") e.preventDefault();
+  if (e.code === "KeyR") reset();
+});
+addEventListener("keyup", e => (keys[e.code] = false));
+
+const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+// ===== 업데이트 =====
+function update() {
+  if (state !== "play") return;
+  player.vx = (keys.ArrowRight ? SPEED : 0) - (keys.ArrowLeft ? SPEED : 0);
+  if (player.vx) player.face = Math.sign(player.vx);
+  if (keys.Space && player.onGround) { player.vy = -JUMP; player.onGround = false; }
+  player.vy += GRAVITY;
+
+  player.x = Math.max(0, Math.min(WORLD_WIDTH - player.w, player.x + player.vx));
+  player.y += player.vy;
+  player.onGround = false;
+  for (const p of platforms) {
+    if (hit(player, p) && player.vy >= 0 && player.y + player.h - player.vy <= p.y + 1) {
+      player.y = p.y - player.h; player.vy = 0; player.onGround = true;
+    }
+  }
+  if (player.y > H) state = "over";
+
+  for (const c of coins) {
+    if (!c.got && hit(player, { x: c.x - c.r, y: c.y - c.r, w: c.r * 2, h: c.r * 2 })) { c.got = true; score += 10; }
+  }
+  for (const e of enemies) {
+    if (e.dead) continue;
+    e.x += e.vx;
+    if (e.x < e.min || e.x > e.max) e.vx *= -1;
+    if (hit(player, e)) {
+      if (player.vy > 0 && player.y + player.h - e.y < 18) { e.dead = true; player.vy = -9; score += 50; }
+      else state = "over";
+    }
+  }
+  if (player.x > WORLD_WIDTH - 120) { state = "clear"; score += 100; }
+  camera = Math.max(0, Math.min(WORLD_WIDTH - W, player.x - W / 3));
+}
+
+// ===== 그리기 =====
+function drawPlayer() {
+  const { x, y, w, h, face } = player;
+  ctx.fillStyle = "#ff7a2f";                // 몸
+  ctx.fillRect(x, y + 10, w, h - 10);
+  ctx.fillStyle = "#ffe0bd";                // 얼굴
+  ctx.fillRect(x + 4, y, w - 8, 20);
+  ctx.fillStyle = "#222";                   // 눈
+  ctx.fillRect(x + (face > 0 ? 20 : 8), y + 7, 5, 5);
+  ctx.fillStyle = "#fff";                   // 가슴 로고
+  ctx.font = "bold 12px sans-serif";
+  ctx.fillText("AX", x + 8, y + 36);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#fff";                   // 구름
+  for (let i = 0; i < 8; i++) {
+    const cx = i * 420 - camera * 0.4;
+    ctx.beginPath(); ctx.arc(cx, 90 + (i % 3) * 30, 30, 0, 7); ctx.arc(cx + 35, 90 + (i % 3) * 30, 38, 0, 7); ctx.fill();
+  }
+  ctx.save();
+  ctx.translate(-camera, 0);
+  for (const p of platforms) {
+    ctx.fillStyle = "#5bb450"; ctx.fillRect(p.x, p.y, p.w, 10);
+    ctx.fillStyle = "#9a6a3a"; ctx.fillRect(p.x, p.y + 10, p.w, p.h - 10);
+  }
+  for (const c of coins) if (!c.got) {
+    ctx.fillStyle = "#ffd23f"; ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, 7); ctx.fill();
+  }
+  for (const e of enemies) if (!e.dead) {
+    ctx.fillStyle = "#7b3fa0"; ctx.fillRect(e.x, e.y, e.w, e.h);
+    ctx.fillStyle = "#fff"; ctx.fillRect(e.x + 6, e.y + 8, 6, 6); ctx.fillRect(e.x + 22, e.y + 8, 6, 6);
+  }
+  ctx.fillStyle = "#333"; ctx.fillRect(WORLD_WIDTH - 90, 300, 6, 180);   // 깃발
+  ctx.fillStyle = "#ff3b5c"; ctx.fillRect(WORLD_WIDTH - 84, 300, 50, 32);
+  drawPlayer();
+  ctx.restore();
+
+  ctx.fillStyle = "#1b1b1f"; ctx.font = "bold 26px sans-serif";
+  ctx.fillText("점수 " + score, 24, 42);
+  if (state !== "play") {
+    ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+    ctx.font = "bold 56px sans-serif";
+    ctx.fillText(state === "clear" ? "클리어! 🎉" : "게임 오버", W / 2, H / 2 - 10);
+    ctx.font = "24px sans-serif";
+    ctx.fillText("최종 점수 " + score + " · R 키로 다시 시작", W / 2, H / 2 + 40);
+    ctx.textAlign = "left";
+  }
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+reset();
+loop();
+</script>
+</body>
+</html>
